@@ -1,3 +1,4 @@
+using Npgsql;
 using Pure.HashCodes.Abstractions;
 using Pure.Primitives.String.Operations;
 using Pure.RelationalSchema.Abstractions.Column;
@@ -178,6 +179,180 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
         Touch(dataSet);
 
         Assert.Equal([value], _fixture!.Values(table, StringColumn(table)));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationInsertsOnlyOnce()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(100, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public async Task SynchronousReadsAfterAsynchronousEnumerationDoNotInsertAgain()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+        _ = dataSet[table].Expression;
+        _ = dataSet[table].Provider;
+        _ = dataSet[table].AsEnumerable().Count();
+
+        Assert.Equal(100, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationAfterSynchronousReadDoesNotInsertAgain()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        _ = dataSet[table].TableSchema;
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(100, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationInsertsNothingForEmptyGrouping()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, [])]
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public async Task CancellationReachesTheInsert()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        using (_fixture!.LockedTable(table))
+        {
+            using CancellationTokenSource cancellation = new CancellationTokenSource(
+                TimeSpan.FromMilliseconds(500)
+            );
+
+            OperationCanceledException exception =
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                    await dataSet[table].ToArrayAsync(cancellation.Token)
+                );
+
+            Assert.Equal(
+                PostgresErrorCodes.QueryCanceled,
+                Assert.IsType<PostgresException>(exception.InnerException).SqlState
+            );
+        }
+
+        Assert.Equal(0, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public async Task CancelledInsertRunsAgainOnNextRead()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        using (_fixture!.LockedTable(table))
+        {
+            using CancellationTokenSource cancellation = new CancellationTokenSource(
+                TimeSpan.FromMilliseconds(500)
+            );
+
+            _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                await dataSet[table].ToArrayAsync(cancellation.Token)
+            );
+        }
+
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(100, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationInsertsOverConnectionThatIsNotDbConnection()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture!.Schema,
+            new NonDbConnection(_fixture.Connection),
+            _ => []
+        );
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(100, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationYieldsRowsOfWrappedDataSet()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture!.Schema,
+            _fixture.Connection,
+            table => [.. new DefaultRowsForTable(table).Take(3)]
+        );
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        Assert.Equal(schema[table].AsEnumerable(), await dataSet[table].ToArrayAsync());
     }
 
     public void Dispose()
