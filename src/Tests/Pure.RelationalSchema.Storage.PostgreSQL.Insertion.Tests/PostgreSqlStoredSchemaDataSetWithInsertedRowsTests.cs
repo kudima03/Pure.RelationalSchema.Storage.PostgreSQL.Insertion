@@ -1,6 +1,9 @@
+using Npgsql;
+using Pure.Collections.Generic;
 using Pure.HashCodes.Abstractions;
 using Pure.Primitives.String.Operations;
 using Pure.RelationalSchema.Abstractions.Column;
+using Pure.RelationalSchema.Abstractions.ColumnType;
 using Pure.RelationalSchema.Abstractions.Table;
 using Pure.RelationalSchema.ColumnType;
 using Pure.RelationalSchema.HashCodes;
@@ -11,10 +14,14 @@ using String = Pure.Primitives.String.String;
 
 namespace Pure.RelationalSchema.Storage.PostgreSQL.Insertion.Tests;
 
+using Column = Column.Column;
+
 public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
     : IAsyncLifetime,
         IDisposable
 {
+    private const string Moment = "2001-02-03 04:05:06";
+
     private DatabaseFixture? _fixture;
 
     [Fact]
@@ -180,6 +187,271 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
         Assert.Equal([value], _fixture!.Values(table, StringColumn(table)));
     }
 
+    [Fact]
+    public void InsertsEachValueIntoItsColumnWhenRowsOrderCellsDifferently()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2")
+                            ),
+                            RowOf(
+                                (flag, "false"),
+                                (moment, Moment),
+                                (big, "4"),
+                                (number, "3")
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["1", "3"], _fixture!.Values(table, number));
+        Assert.Equal(["2", "4"], _fixture.Values(table, big));
+    }
+
+    [Fact]
+    public void InsertsRowWhoseCellsAreInReverseOrderOfEarlierRow()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2")
+                            ),
+                            RowOf(
+                                (big, "4"),
+                                (number, "3"),
+                                (moment, Moment),
+                                (flag, "false")
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["true", "false"], _fixture!.Values(table, flag));
+        Assert.Equal([Moment, Moment], _fixture.Values(table, moment));
+        Assert.Equal(["1", "3"], _fixture.Values(table, number));
+        Assert.Equal(["2", "4"], _fixture.Values(table, big));
+    }
+
+    [Fact]
+    public void MatchesColumnsOfDifferentRowsByHash()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2")
+                            ),
+                            RowOf(
+                                (new Column(big.Name, big.Type), "4"),
+                                (new Column(flag.Name, flag.Type), "false"),
+                                (new Column(number.Name, number.Type), "3"),
+                                (new Column(moment.Name, moment.Type), Moment)
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["true", "false"], _fixture!.Values(table, flag));
+        Assert.Equal(["1", "3"], _fixture.Values(table, number));
+        Assert.Equal(["2", "4"], _fixture.Values(table, big));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectsRowWithoutCellForNotNullColumnOfAnotherRow(bool partialRowFirst)
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+        IRow full = RowOf((flag, "true"), (moment, Moment), (number, "1"), (big, "2"));
+        IRow partial = RowOf((flag, "true"), (moment, Moment), (big, "4"));
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, partialRowFirst ? [partial, full] : [full, partial])]
+            );
+
+        PostgresException exception = Assert.Throws<PostgresException>(() =>
+            Touch(dataSet)
+        );
+
+        Assert.Equal(PostgresErrorCodes.NotNullViolation, exception.SqlState);
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public void InsertsColumnDefaultForRowWithoutCellForColumnOfAnotherRow()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+        _fixture!.SetDefault(table, number, "7");
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2")
+                            ),
+                            RowOf((big, "4"), (flag, "false"), (moment, Moment)),
+                        ]
+                    ),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["true", "false"], _fixture.Values(table, flag));
+        Assert.Equal(["1", "7"], _fixture.Values(table, number));
+        Assert.Equal(["2", "4"], _fixture.Values(table, big));
+    }
+
+    [Fact]
+    public void RejectsRowWithCellForColumnOutsideOfTable()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+        IColumn foreign = new Column(new String("Foreign"), new IntColumnType());
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2")
+                            ),
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "3"),
+                                (big, "4"),
+                                (foreign, "5")
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        PostgresException exception = Assert.Throws<PostgresException>(() =>
+            Touch(dataSet)
+        );
+
+        Assert.Equal(PostgresErrorCodes.UndefinedColumn, exception.SqlState);
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public void RejectsRowWithTwoCellsForOneColumn()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2"),
+                                (new Column(number.Name, number.Type), "3")
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        _ = Assert.Throws<ArgumentException>(() => Touch(dataSet));
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
     public void Dispose()
     {
         _fixture?.Dispose();
@@ -213,6 +485,29 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
     private static IColumn StringColumn(ITable table)
     {
         return table.Columns.Single(x => x.Type is StringColumnType);
+    }
+
+    private static ITable TableWithIntColumn(IPostgreSqlStoredSchemaDataSet schema)
+    {
+        return schema.Keys.Single(x => x.Columns.Any(c => c.Type is IntColumnType));
+    }
+
+    private static IColumn ColumnOfType<TColumnType>(ITable table)
+        where TColumnType : IColumnType
+    {
+        return table.Columns.Single(x => x.Type is TColumnType);
+    }
+
+    private static IRow RowOf(params (IColumn Column, string Value)[] cells)
+    {
+        return new Row(
+            new OrderedDictionary<(IColumn Column, string Value), IColumn, ICell>(
+                cells,
+                x => x.Column,
+                x => new Cell(new String(x.Value)),
+                x => new ColumnHash(x)
+            )
+        );
     }
 
     private static string TrimmedHex(IDeterminedHash hash)

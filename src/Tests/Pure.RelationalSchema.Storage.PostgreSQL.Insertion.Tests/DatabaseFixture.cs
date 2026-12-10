@@ -105,6 +105,14 @@ public sealed record DatabaseFixture : IDisposable
         return values;
     }
 
+    public void SetDefault(ITable table, IColumn column, string value)
+    {
+        Execute(
+            $"ALTER TABLE {QualifiedName(table)} ALTER COLUMN "
+                + $"\"{Trimmed(new ColumnHash(column))}\" SET DEFAULT {value};"
+        );
+    }
+
     public void Dispose()
     {
         Connection.Dispose();

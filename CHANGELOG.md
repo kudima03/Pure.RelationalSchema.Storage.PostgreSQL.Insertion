@@ -5,6 +5,17 @@ All notable changes to `Pure.RelationalSchema.Storage.PostgreSQL.Insertion` are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Cell values are now written to the column each cell is keyed by. Before, the values of a row were written in the order its `Cells` enumerate them, while the column list followed the order in which columns were first seen, so a row that listed its cells in another order than an earlier row of the same table had its values stored in the wrong columns, without an error when the column types accepted them.
+
+### Changed
+
+- A row without a cell for a column that another row of the same grouping has a cell for is now written with `DEFAULT` for that column. On tables created by `Pure.RelationalSchema.Storage.PostgreSQL.Creation` the insert still fails, now with a not-null violation (`23502`) instead of `VALUES lists must all be the same length` (`42601`).
+- A row with two cells for the same column now throws `ArgumentException` before the statement is sent, instead of being rejected by PostgreSQL (`42601`).
+
 ## [0.1.0-preview.1.1.0] - 2026-11-11
 
 ### Added

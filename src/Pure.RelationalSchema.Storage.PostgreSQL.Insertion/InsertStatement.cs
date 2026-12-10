@@ -3,6 +3,7 @@ using Pure.Primitives.Abstractions.Char;
 using Pure.Primitives.Abstractions.String;
 using Pure.Primitives.String;
 using Pure.Primitives.String.Operations;
+using Pure.RelationalSchema.Abstractions.Column;
 using Pure.RelationalSchema.Abstractions.Schema;
 using Pure.RelationalSchema.Abstractions.Table;
 using Pure.RelationalSchema.HashCodes;
@@ -35,65 +36,83 @@ internal sealed record InsertStatement : IString
         _rows = rows;
     }
 
-    public string TextValue =>
-        new WhitespaceJoinedString(
-            new String("INSERT INTO"),
-            new JoinedString(
-                new DotString(),
-                [
-                    new WrappedString(
-                        new DoubleQuoteString(),
-                        new TrimmedHash(_schemaName)
-                    ),
-                    new WrappedString(
-                        new DoubleQuoteString(),
-                        new TrimmedHash(_tableName)
-                    ),
-                ]
-            ),
-            new WrappedString(
-                new LeftRoundBracketString(),
+    public string TextValue
+    {
+        get
+        {
+            IReadOnlyCollection<string> columns =
+            [
+                .. _rows
+                    .SelectMany(x => x.Cells.Keys)
+                    .Select(x => new HexString(new ColumnHash(x)).TextValue)
+                    .Distinct(),
+            ];
+
+            IEnumerable<IReadOnlyDictionary<string, IString>> literals = _rows.Select(x =>
+                x.Cells.ToDictionary<KeyValuePair<IColumn, ICell>, string, IString>(
+                    c => new HexString(new ColumnHash(c.Key)).TextValue,
+                    c => new ConcatenatedString(
+                        new String("E"),
+                        new WrappedString(
+                            new SingleQuoteString(),
+                            new String(
+                                c.Value.Value.TextValue.Replace("\\", "\\\\")
+                                    .Replace("'", "''")
+                            )
+                        )
+                    )
+                )
+            );
+
+            return new WhitespaceJoinedString(
+                new String("INSERT INTO"),
                 new JoinedString(
-                    new ConcatenatedString(new CommaString(), new WhitespaceString()),
-                    _rows
-                        .SelectMany(x => x.Cells.Keys)
-                        .Select(x => new HexString(new ColumnHash(x)))
-                        .DistinctBy(x => x.TextValue)
-                        .Select(x => new WrappedString(
+                    new DotString(),
+                    [
+                        new WrappedString(
                             new DoubleQuoteString(),
-                            new TrimmedHash(x)
-                        ))
-                ),
-                new RightRoundBracketString()
-            ),
-            new String("VALUES"),
-            new ConcatenatedString(
-                new JoinedString(
-                    new ConcatenatedString(new CommaString(), new WhitespaceString()),
-                    _rows.Select(x => new WrappedString(
-                        new LeftRoundBracketString(),
-                        new JoinedString(
-                            new ConcatenatedString(
-                                new CommaString(),
-                                new WhitespaceString()
-                            ),
-                            x.Cells.Values.Select(c => new ConcatenatedString(
-                                new String("E"),
-                                new WrappedString(
-                                    new SingleQuoteString(),
-                                    new String(
-                                        c.Value.TextValue.Replace("\\", "\\\\")
-                                            .Replace("'", "''")
-                                    )
-                                )
-                            ))
+                            new TrimmedHash(_schemaName)
                         ),
-                        new RightRoundBracketString()
-                    ))
+                        new WrappedString(
+                            new DoubleQuoteString(),
+                            new TrimmedHash(_tableName)
+                        ),
+                    ]
                 ),
-                new SemicolonString()
-            )
-        ).TextValue;
+                new WrappedString(
+                    new LeftRoundBracketString(),
+                    new JoinedString(
+                        new ConcatenatedString(new CommaString(), new WhitespaceString()),
+                        columns.Select(x => new WrappedString(
+                            new DoubleQuoteString(),
+                            new TrimmedHash(new String(x))
+                        ))
+                    ),
+                    new RightRoundBracketString()
+                ),
+                new String("VALUES"),
+                new ConcatenatedString(
+                    new JoinedString(
+                        new ConcatenatedString(new CommaString(), new WhitespaceString()),
+                        literals.Select(x => new WrappedString(
+                            new LeftRoundBracketString(),
+                            new JoinedString(
+                                new ConcatenatedString(
+                                    new CommaString(),
+                                    new WhitespaceString()
+                                ),
+                                columns.Select(c =>
+                                    x.GetValueOrDefault(c, new String("DEFAULT"))
+                                )
+                            ),
+                            new RightRoundBracketString()
+                        ))
+                    ),
+                    new SemicolonString()
+                )
+            ).TextValue;
+        }
+    }
 
     public IEnumerator<IChar> GetEnumerator()
     {
