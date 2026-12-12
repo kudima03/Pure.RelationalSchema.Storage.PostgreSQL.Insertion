@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using Pure.Primitives.Abstractions.Char;
 using Pure.Primitives.Abstractions.String;
 using Pure.Primitives.String;
@@ -64,21 +65,35 @@ internal sealed record InsertStatement : IString
                 )
             );
 
+            IString table = new JoinedString(
+                new DotString(),
+                [
+                    new WrappedString(
+                        new DoubleQuoteString(),
+                        new TrimmedHash(_schemaName)
+                    ),
+                    new WrappedString(
+                        new DoubleQuoteString(),
+                        new TrimmedHash(_tableName)
+                    ),
+                ]
+            );
+
+            // VALUES cannot express rows without cells, and DEFAULT VALUES inserts
+            // only one, so the rows come from a SELECT of as many rows without columns.
+            if (columns.Count == 0)
+            {
+                string count = _rows.Count().ToString(CultureInfo.InvariantCulture);
+                return new WhitespaceJoinedString(
+                    new String("INSERT INTO"),
+                    table,
+                    new String($"SELECT FROM generate_series(1, {count});")
+                ).TextValue;
+            }
+
             return new WhitespaceJoinedString(
                 new String("INSERT INTO"),
-                new JoinedString(
-                    new DotString(),
-                    [
-                        new WrappedString(
-                            new DoubleQuoteString(),
-                            new TrimmedHash(_schemaName)
-                        ),
-                        new WrappedString(
-                            new DoubleQuoteString(),
-                            new TrimmedHash(_tableName)
-                        ),
-                    ]
-                ),
+                table,
                 new WrappedString(
                     new LeftRoundBracketString(),
                     new JoinedString(

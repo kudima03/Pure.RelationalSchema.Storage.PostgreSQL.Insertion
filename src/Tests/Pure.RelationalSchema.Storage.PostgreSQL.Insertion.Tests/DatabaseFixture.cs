@@ -62,7 +62,9 @@ public sealed record DatabaseFixture : IDisposable
 
         ITable table2 = new Table(new String("Test"), columns2, []);
 
-        Schema = new Schema(new String("Test"), [table1, table2], []);
+        ITable table3 = new Table(new String("Test"), [], []);
+
+        Schema = new Schema(new String("Test"), [table1, table2, table3], []);
 
         Execute(
             $"CREATE SCHEMA IF NOT EXISTS \"{Trimmed(new SchemaHash(Schema))}\";"

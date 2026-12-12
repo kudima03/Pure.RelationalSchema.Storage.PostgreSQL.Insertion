@@ -10,11 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Cell values are now written to the column each cell is keyed by. Before, the values of a row were written in the order its `Cells` enumerate them, while the column list followed the order in which columns were first seen, so a row that listed its cells in another order than an earlier row of the same table had its values stored in the wrong columns, without an error when the column types accepted them.
+- Rows can now be inserted into a table without columns. Before, the generated statement had an empty column list and PostgreSQL rejected it with a syntax error (`42601`).
 
 ### Changed
 
 - A row without a cell for a column that another row of the same grouping has a cell for is now written with `DEFAULT` for that column. On tables created by `Pure.RelationalSchema.Storage.PostgreSQL.Creation` the insert still fails, now with a not-null violation (`23502`) instead of `VALUES lists must all be the same length` (`42601`).
 - A row with two cells for the same column now throws `ArgumentException` before the statement is sent, instead of being rejected by PostgreSQL (`42601`).
+- When no row of a grouping has any cells, the rows are now inserted with the default of every column of the table, instead of the statement being rejected with a syntax error (`42601`). On tables with columns created by `Pure.RelationalSchema.Storage.PostgreSQL.Creation` the insert still fails, now with a not-null violation (`23502`).
 
 ## [0.1.0-preview.1.1.1] - 2026-12-10
 

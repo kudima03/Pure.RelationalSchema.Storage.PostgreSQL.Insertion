@@ -37,7 +37,7 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
 
         Touch(dataSet);
 
-        Assert.Equal(200, schema.Keys.Sum(_fixture!.RowCount));
+        Assert.Equal(300, schema.Keys.Sum(_fixture!.RowCount));
     }
 
     [Fact]
@@ -626,6 +626,107 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
         Assert.Equal(schema[table].AsEnumerable(), await dataSet[table].ToArrayAsync());
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void InsertsEveryRowIntoTableWithoutColumns(int count)
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithoutColumns(schema);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, Enumerable.Repeat(RowOf(), count))]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(count, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public async Task AsynchronousEnumerationInsertsRowsIntoTableWithoutColumns()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithoutColumns(schema);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, [RowOf(), RowOf()])]
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(2, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public void InsertsNothingIntoTableWithoutColumnsForEmptyGrouping()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithoutColumns(schema);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, [])]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
+    [Fact]
+    public void InsertsColumnDefaultsForRowsWithoutCells()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+        _fixture!.SetDefault(table, flag, "true");
+        _fixture.SetDefault(table, moment, $"'{Moment}'");
+        _fixture.SetDefault(table, number, "7");
+        _fixture.SetDefault(table, big, "8");
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, [RowOf(), RowOf()])]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["true", "true"], _fixture.Values(table, flag));
+        Assert.Equal([Moment, Moment], _fixture.Values(table, moment));
+        Assert.Equal(["7", "7"], _fixture.Values(table, number));
+        Assert.Equal(["8", "8"], _fixture.Values(table, big));
+    }
+
+    [Fact]
+    public void RejectsRowsWithoutCellsForNotNullColumns()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [new Grouping(table, [RowOf()])]
+            );
+
+        PostgresException exception = Assert.Throws<PostgresException>(() =>
+            Touch(dataSet)
+        );
+
+        Assert.Equal(PostgresErrorCodes.NotNullViolation, exception.SqlState);
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
     public void Dispose()
     {
         _fixture?.Dispose();
@@ -664,6 +765,11 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
     private static ITable TableWithIntColumn(IPostgreSqlStoredSchemaDataSet schema)
     {
         return schema.Keys.Single(x => x.Columns.Any(c => c.Type is IntColumnType));
+    }
+
+    private static ITable TableWithoutColumns(IPostgreSqlStoredSchemaDataSet schema)
+    {
+        return schema.Keys.Single(x => !x.Columns.Any());
     }
 
     private static IColumn ColumnOfType<TColumnType>(ITable table)
