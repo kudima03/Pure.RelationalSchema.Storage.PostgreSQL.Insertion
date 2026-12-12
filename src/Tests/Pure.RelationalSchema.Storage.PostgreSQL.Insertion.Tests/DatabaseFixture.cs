@@ -90,6 +90,27 @@ public sealed record DatabaseFixture : IDisposable
         return Convert.ToInt64(command.ExecuteScalar());
     }
 
+    /// <summary>
+    /// Locks the table from another connection until the result is disposed, so that
+    /// a statement writing to it waits. The connection is not pooled, so disposing it
+    /// ends its session and releases the lock.
+    /// </summary>
+    public IDisposable LockedTable(ITable table)
+    {
+        NpgsqlConnection connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
+            {
+                Pooling = false,
+            }.ConnectionString
+        );
+        connection.Open();
+        using NpgsqlCommand command = connection.CreateCommand();
+        command.CommandText =
+            $"BEGIN; LOCK TABLE {QualifiedName(table)} IN ACCESS EXCLUSIVE MODE;";
+        _ = command.ExecuteNonQuery();
+        return connection;
+    }
+
     public IReadOnlyList<string> Values(ITable table, IColumn column)
     {
         using IDbCommand command = Connection.CreateCommand();

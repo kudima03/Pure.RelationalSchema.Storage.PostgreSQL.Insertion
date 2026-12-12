@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A row without a cell for a column that another row of the same grouping has a cell for is now written with `DEFAULT` for that column. On tables created by `Pure.RelationalSchema.Storage.PostgreSQL.Creation` the insert still fails, now with a not-null violation (`23502`) instead of `VALUES lists must all be the same length` (`42601`).
 - A row with two cells for the same column now throws `ArgumentException` before the statement is sent, instead of being rejected by PostgreSQL (`42601`).
 
+## [0.1.0-preview.1.1.1] - 2026-12-10
+
+### Fixed
+
+- Enumerating an inserting table dataset asynchronously (`GetAsyncEnumerator`) now runs the `INSERT` asynchronously, honouring the cancellation token, when the connection is a `DbConnection`; other connections still run it synchronously. The synchronous members are unchanged. No public API changes.
+- The `INSERT` runs at most once per dataset, whichever member reads it first. A run that fails or is cancelled is not recorded, so the next read runs it again.
+
 ## [0.1.0-preview.1.1.0] - 2026-11-11
 
 ### Added
