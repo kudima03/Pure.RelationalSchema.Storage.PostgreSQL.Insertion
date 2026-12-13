@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Npgsql;
 using Pure.Collections.Generic;
 using Pure.HashCodes.Abstractions;
@@ -624,6 +625,60 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
             );
 
         Assert.Equal(schema[table].AsEnumerable(), await dataSet[table].ToArrayAsync());
+    }
+
+    [Fact]
+    public void DisposesCommandOfSynchronousInsert()
+    {
+        ConnectionWithTrackedCommands connection = new ConnectionWithTrackedCommands(
+            (DbConnection)_fixture!.Connection
+        );
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            connection,
+            _ => []
+        );
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        Touch(dataSet);
+
+        DbCommand command = Assert.Single(connection.Commands);
+        _ = Assert.Throws<ObjectDisposedException>(() => command.ExecuteNonQuery());
+        Assert.Equal(100, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public async Task DisposesCommandOfAsynchronousInsert()
+    {
+        ConnectionWithTrackedCommands connection = new ConnectionWithTrackedCommands(
+            (DbConnection)_fixture!.Connection
+        );
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            connection,
+            _ => []
+        );
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table])
+            );
+
+        _ = await dataSet[table].ToArrayAsync();
+
+        DbCommand command = Assert.Single(connection.Commands);
+        _ = await Assert.ThrowsAsync<ObjectDisposedException>(
+            command.ExecuteNonQueryAsync
+        );
+        Assert.Equal(100, _fixture.RowCount(table));
     }
 
     public void Dispose()
