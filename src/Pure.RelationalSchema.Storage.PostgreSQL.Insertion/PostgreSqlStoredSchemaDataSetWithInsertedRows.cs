@@ -28,7 +28,16 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
                 IStoredTableDataSet
             >(
                 [
-                    .. rows.Select(group => new KeyValuePair<ITable, IStoredTableDataSet>(
+                    .. new Lookup<
+                        IGrouping<ITable, IRow>,
+                        ITable,
+                        IGrouping<ITable, IRow>
+                    >(
+                        rows,
+                        group => group.Key,
+                        group => group,
+                        table => new TableHash(table)
+                    ).Select(group => new KeyValuePair<ITable, IStoredTableDataSet>(
                         group.Key,
                         new PostgreSqlStoredTableDataSetWithInsertedRows(
                             dataset[group.Key],
@@ -36,7 +45,7 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
                             new TrimmedHash(
                                 new HexString(new SchemaHash(dataset.Schema))
                             ),
-                            group
+                            group.SelectMany(x => x)
                         )
                     )),
                 ],
@@ -92,5 +101,20 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     )
     {
         return _tablesDatasets.TryGetValue(key, out value);
+    }
+
+    public bool Equals(PostgreSqlStoredSchemaDataSetWithInsertedRows? other)
+    {
+        throw new NotSupportedException();
+    }
+
+    public override int GetHashCode()
+    {
+        throw new NotSupportedException();
+    }
+
+    public override string ToString()
+    {
+        throw new NotSupportedException();
     }
 }
