@@ -437,7 +437,7 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
                     new Grouping(
                         table,
                         [
-                            RowOf(
+                            ListedRowOf(
                                 (flag, "true"),
                                 (moment, Moment),
                                 (number, "1"),
@@ -735,6 +735,20 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
                 x => x.Column,
                 x => new Cell(new String(x.Value)),
                 x => new ColumnHash(x)
+            )
+        );
+    }
+
+    private static IRow ListedRowOf(params (IColumn Column, string Value)[] cells)
+    {
+        return new Row(
+            new ListedCells(
+                [
+                    .. cells.Select(x => new KeyValuePair<IColumn, ICell>(
+                        x.Column,
+                        new Cell(new String(x.Value))
+                    )),
+                ]
             )
         );
     }
