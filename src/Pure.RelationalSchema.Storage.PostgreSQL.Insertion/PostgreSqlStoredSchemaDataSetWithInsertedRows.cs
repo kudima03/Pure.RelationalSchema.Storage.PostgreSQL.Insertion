@@ -23,7 +23,25 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
         IPostgreSqlStoredSchemaDataSet dataset,
         IEnumerable<IGrouping<ITable, IRow>> rows
     )
-        : this(dataset.Schema, Runs(dataset, rows), dataset.Connection) { }
+        : this(
+            dataset.Schema,
+            [
+                .. new MergedAdjacentGroupings<IRow>(rows).Select(run => new KeyValuePair<
+                    ITable,
+                    PostgreSqlStoredTableDataSetWithInsertedRows
+                >(
+                    run.Key,
+                    new PostgreSqlStoredTableDataSetWithInsertedRows(
+                        dataset[run.Key],
+                        dataset.Connection,
+                        new TrimmedHash(new HexString(new SchemaHash(dataset.Schema))),
+                        run.Value
+                    )
+                )),
+            ],
+            dataset.Connection
+        )
+    { }
 
     private PostgreSqlStoredSchemaDataSetWithInsertedRows(
         ISchema schema,
@@ -122,46 +140,5 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     private bool PrintMembers(StringBuilder builder)
     {
         throw new NotSupportedException();
-    }
-
-    private static IReadOnlyList<
-        KeyValuePair<ITable, PostgreSqlStoredTableDataSetWithInsertedRows>
-    > Runs(
-        IPostgreSqlStoredSchemaDataSet dataset,
-        IEnumerable<IGrouping<ITable, IRow>> rows
-    )
-    {
-        List<List<IGrouping<ITable, IRow>>> runs = [];
-        foreach (IGrouping<ITable, IRow> grouping in rows)
-        {
-            if (
-                runs.Count > 0
-                && new TableHash(runs[^1][0].Key).SequenceEqual(
-                    new TableHash(grouping.Key)
-                )
-            )
-            {
-                runs[^1].Add(grouping);
-            }
-            else
-            {
-                runs.Add([grouping]);
-            }
-        }
-        return
-        [
-            .. runs.Select(run => new KeyValuePair<
-                ITable,
-                PostgreSqlStoredTableDataSetWithInsertedRows
-            >(
-                run[0].Key,
-                new PostgreSqlStoredTableDataSetWithInsertedRows(
-                    dataset[run[0].Key],
-                    dataset.Connection,
-                    new TrimmedHash(new HexString(new SchemaHash(dataset.Schema))),
-                    run.SelectMany(grouping => grouping)
-                )
-            )),
-        ];
     }
 }
