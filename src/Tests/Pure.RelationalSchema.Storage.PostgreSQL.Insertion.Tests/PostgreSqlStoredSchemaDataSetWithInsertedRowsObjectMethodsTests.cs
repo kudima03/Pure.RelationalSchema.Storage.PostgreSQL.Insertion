@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
+using Pure.RelationalSchema.Abstractions.Table;
 using Pure.RelationalSchema.Storage.Abstractions;
 using Pure.RelationalSchema.Storage.PostgreSQL.Insertion.Tests.Fakes;
 
@@ -121,6 +122,61 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsT
         );
     }
 
+    [Fact]
+    public void ThrowsOnToStringOfSeparatedGroupingsWithoutInserting()
+    {
+        _ = Assert.Throws<NotSupportedException>(() =>
+            SeparatedTableDataSet().ToString()
+        );
+        AssertNothingInserted();
+    }
+
+    [Fact]
+    public void ThrowsOnGetHashCodeOfSeparatedGroupingsWithoutInserting()
+    {
+        _ = Assert.Throws<NotSupportedException>(() =>
+            SeparatedTableDataSet().GetHashCode()
+        );
+        AssertNothingInserted();
+    }
+
+    [Fact]
+    public void ThrowsOnEqualsOfSeparatedGroupingsWithoutInserting()
+    {
+        IStoredTableDataSet dataSet = SeparatedTableDataSet();
+
+        _ = Assert.Throws<NotSupportedException>(() => dataSet.Equals(dataSet));
+        _ = Assert.Throws<NotSupportedException>(() =>
+            dataSet.Equals(SeparatedTableDataSet())
+        );
+        _ = Assert.Throws<NotSupportedException>(() => dataSet.Equals(null));
+        AssertNothingInserted();
+    }
+
+    [Fact]
+    public void ThrowsOnPrintMembersOfSeparatedGroupingsWithoutInserting()
+    {
+        AssertPrintMembersThrows(SeparatedTableDataSet());
+        AssertNothingInserted();
+    }
+
+    [Theory]
+    [InlineData(nameof(IStoredTableDataSet.TableSchema))]
+    [InlineData(nameof(IStoredTableDataSet.ElementType))]
+    [InlineData(nameof(IStoredTableDataSet.Expression))]
+    [InlineData(nameof(IStoredTableDataSet.Provider))]
+    public void HidesPropertyOfSeparatedGroupingsFromDebugger(string property)
+    {
+        Assert.Equal(
+            DebuggerBrowsableState.Never,
+            SeparatedTableDataSet()
+                .GetType()
+                .GetProperty(property)!
+                .GetCustomAttribute<DebuggerBrowsableAttribute>()!
+                .State
+        );
+    }
+
     public void Dispose()
     {
         _fixture?.Dispose();
@@ -152,12 +208,30 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsT
 
     private void AssertNothingInserted()
     {
-        Assert.All(_fixture!.Schema.Tables, table => Assert.Equal(0, _fixture.RowCount(table)));
+        Assert.All(
+            _fixture!.Schema.Tables,
+            table => Assert.Equal(0, _fixture.RowCount(table))
+        );
     }
 
     private IStoredTableDataSet TableDataSet()
     {
         return DataSet()[_fixture!.Schema.Tables.First()];
+    }
+
+    private IStoredTableDataSet SeparatedTableDataSet()
+    {
+        ITable table = _fixture!.Schema.Tables.First();
+        ITable other = _fixture.Schema.Tables.Last();
+        FakeStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            _fixture.Connection,
+            _ => []
+        );
+        return new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+            schema,
+            new TablesAndTheirRandomRows([table, other, table])
+        )[table];
     }
 
     private PostgreSqlStoredSchemaDataSetWithInsertedRows DataSet()

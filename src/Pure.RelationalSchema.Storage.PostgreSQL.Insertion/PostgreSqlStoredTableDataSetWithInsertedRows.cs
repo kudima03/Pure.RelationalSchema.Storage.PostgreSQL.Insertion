@@ -120,7 +120,7 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         throw new NotSupportedException();
     }
 
-    private IStoredTableDataSet Inserted()
+    internal IStoredTableDataSet Inserted()
     {
         _insertion.Wait();
         try
@@ -138,7 +138,7 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         return _dataSet;
     }
 
-    private async Task InsertAsync(CancellationToken cancellationToken)
+    internal async Task InsertAsync(CancellationToken cancellationToken)
     {
         await _insertion.WaitAsync(cancellationToken);
         try
