@@ -19,7 +19,7 @@ The result exposes **only the tables present in the supplied groupings**, not ev
 
 Several groupings may have the same table (the same `TableHash`). They are merged into one entry for that table: its rows are those of every such grouping, in the order the groupings and their rows are given, and they are written with one `INSERT`, so either all of them are stored or none is. The tables of the result keep the order in which each first appears.
 
-`Equals`, `GetHashCode` and `ToString` of `PostgreSqlStoredSchemaDataSetWithInsertedRows` throw `NotSupportedException`, like the other records of the Pure ecosystem.
+`Equals`, `GetHashCode` and `ToString` of `PostgreSqlStoredSchemaDataSetWithInsertedRows` and of the table datasets its indexer returns throw `NotSupportedException`, like the other records of the Pure ecosystem. None of them runs the `INSERT`, and the debugger does not show the members of a table dataset that run it (`TableSchema`, `ElementType`, `Expression` and `Provider`), so logging, string interpolation or inspecting a dataset never inserts rows. Expanding the results view of a table dataset in the debugger enumerates it, and so inserts its rows.
 
 This package covers writes only. Creating the tables and reading rows are handled by the related packages listed below. The tables must already exist with the hash-based names produced by `Pure.RelationalSchema.Storage.PostgreSQL.Creation`. Schema, table and column identifiers are the first 63 hexadecimal characters of the hashes from `Pure.RelationalSchema.HashCodes`, not the model names. The caller owns the `IDbConnection`: it must be opened before use, and this package never disposes it.
 

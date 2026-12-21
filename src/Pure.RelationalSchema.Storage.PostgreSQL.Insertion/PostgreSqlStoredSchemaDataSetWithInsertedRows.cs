@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Pure.Collections.Generic;
 using Pure.Primitives.String.Operations;
 using Pure.RelationalSchema.Abstractions.Schema;
@@ -114,6 +115,17 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     }
 
     public override string ToString()
+    {
+        throw new NotSupportedException();
+    }
+
+    [SuppressMessage(
+        "CodeQuality",
+        "IDE0051",
+        Justification = "Replaces the generated PrintMembers, which reads the properties;"
+            + " formatting is not supported, as with ToString."
+    )]
+    private bool PrintMembers(StringBuilder builder)
     {
         throw new NotSupportedException();
     }
