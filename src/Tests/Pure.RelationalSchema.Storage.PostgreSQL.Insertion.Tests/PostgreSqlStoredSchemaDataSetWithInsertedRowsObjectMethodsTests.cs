@@ -8,10 +8,16 @@ using Pure.RelationalSchema.Storage.PostgreSQL.Insertion.Tests.Fakes;
 namespace Pure.RelationalSchema.Storage.PostgreSQL.Insertion.Tests;
 
 public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsTests
-    : IAsyncLifetime,
-        IDisposable
+    : IClassFixture<DatabaseFixture>
 {
-    private DatabaseFixture? _fixture;
+    private readonly DatabaseFixture _fixture;
+
+    public PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsTests(
+        DatabaseFixture fixture
+    )
+    {
+        _fixture = fixture;
+    }
 
     [Fact]
     public void ThrowsOnToStringWithoutInserting()
@@ -177,23 +183,6 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsT
         );
     }
 
-    public void Dispose()
-    {
-        _fixture?.Dispose();
-    }
-
-    public Task DisposeAsync()
-    {
-        Dispose();
-        return Task.CompletedTask;
-    }
-
-    public Task InitializeAsync()
-    {
-        _fixture = new DatabaseFixture();
-        return Task.CompletedTask;
-    }
-
     private static void AssertPrintMembersThrows(object dataSet)
     {
         MethodInfo printMembers = dataSet
@@ -209,19 +198,19 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsT
     private void AssertNothingInserted()
     {
         Assert.All(
-            _fixture!.Schema.Tables,
+            _fixture.Schema.Tables,
             table => Assert.Equal(0, _fixture.RowCount(table))
         );
     }
 
     private IStoredTableDataSet TableDataSet()
     {
-        return DataSet()[_fixture!.Schema.Tables.First()];
+        return DataSet()[_fixture.Schema.Tables.First()];
     }
 
     private IStoredTableDataSet SeparatedTableDataSet()
     {
-        ITable table = _fixture!.Schema.Tables.First();
+        ITable table = _fixture.Schema.Tables.First();
         ITable other = _fixture.Schema.Tables.Last();
         FakeStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
             _fixture.Schema,
@@ -237,7 +226,7 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsObjectMethodsT
     private PostgreSqlStoredSchemaDataSetWithInsertedRows DataSet()
     {
         FakeStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
-            _fixture!.Schema,
+            _fixture.Schema,
             _fixture.Connection,
             table => []
         );

@@ -21,11 +21,11 @@ using Table = Table.Table;
 
 /// <summary>
 /// A parent table and a child table whose <c>ParentId</c> references the parent's
-/// <c>Id</c>, created with raw SQL in a schema of their own.
+/// <c>Id</c>, created with raw SQL in a schema of their own. The container is shared by
+/// the tests of this class; each test starts with both tables emptied.
 /// </summary>
 public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsForeignKeyTests
-    : IAsyncLifetime,
-        IDisposable
+    : IClassFixture<DatabaseFixture>
 {
     private const int MaxIdentifierLength = 63;
 
@@ -53,7 +53,28 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsForeignKeyTest
         []
     );
 
-    private DatabaseFixture? _fixture;
+    private readonly DatabaseFixture _fixture;
+
+    public PostgreSqlStoredSchemaDataSetWithInsertedRowsForeignKeyTests(
+        DatabaseFixture fixture
+    )
+    {
+        _fixture = fixture;
+        string id = $"\"{Trimmed(new ColumnHash(Id))}\"";
+        Execute(
+            $"CREATE SCHEMA IF NOT EXISTS \"{Trimmed(new SchemaHash(RelatedSchema))}\";"
+        );
+        Execute(
+            $"CREATE TABLE IF NOT EXISTS {Name(Parent)} "
+                + $"({id} integer NOT NULL PRIMARY KEY);"
+        );
+        Execute(
+            $"CREATE TABLE IF NOT EXISTS {Name(Child)} ({id} integer NOT NULL, "
+                + $"\"{Trimmed(new ColumnHash(ParentId))}\" integer NOT NULL "
+                + $"REFERENCES {Name(Parent)} ({id}));"
+        );
+        Execute($"TRUNCATE {Name(Child)}, {Name(Parent)};");
+    }
 
     [Fact]
     public void InsertsSeparatedGroupingsInGivenOrderWhenValuesAreRead()
@@ -162,31 +183,6 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsForeignKeyTest
         Assert.Equal(0, Count(Child));
     }
 
-    public void Dispose()
-    {
-        _fixture?.Dispose();
-    }
-
-    public Task DisposeAsync()
-    {
-        Dispose();
-        return Task.CompletedTask;
-    }
-
-    public Task InitializeAsync()
-    {
-        _fixture = new DatabaseFixture();
-        string id = $"\"{Trimmed(new ColumnHash(Id))}\"";
-        Execute($"CREATE SCHEMA \"{Trimmed(new SchemaHash(RelatedSchema))}\";");
-        Execute($"CREATE TABLE {Name(Parent)} ({id} integer NOT NULL PRIMARY KEY);");
-        Execute(
-            $"CREATE TABLE {Name(Child)} ({id} integer NOT NULL, "
-                + $"\"{Trimmed(new ColumnHash(ParentId))}\" integer NOT NULL "
-                + $"REFERENCES {Name(Parent)} ({id}));"
-        );
-        return Task.CompletedTask;
-    }
-
     private static IRow ParentRow(int id)
     {
         return RowOf((Id, id.ToString()));
@@ -226,21 +222,21 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsForeignKeyTest
     )
     {
         return new PostgreSqlStoredSchemaDataSetWithInsertedRows(
-            new FakeStoredSchemaDataSet(RelatedSchema, _fixture!.Connection, _ => []),
+            new FakeStoredSchemaDataSet(RelatedSchema, _fixture.Connection, _ => []),
             groupings
         );
     }
 
     private long Count(ITable table)
     {
-        using IDbCommand command = _fixture!.Connection.CreateCommand();
+        using IDbCommand command = _fixture.Connection.CreateCommand();
         command.CommandText = $"SELECT count(*) FROM {Name(table)};";
         return Convert.ToInt64(command.ExecuteScalar());
     }
 
     private void Execute(string sql)
     {
-        using IDbCommand command = _fixture!.Connection.CreateCommand();
+        using IDbCommand command = _fixture.Connection.CreateCommand();
         command.CommandText = sql;
         _ = command.ExecuteNonQuery();
     }
