@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Data.Common;
 using Npgsql;
 using Pure.Collections.Generic;
@@ -193,6 +194,114 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
 
         _ = Assert.Single(connection.Commands);
         Assert.Equal(200, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public void InsertsEveryRunOfAdjacentGroupingsWithOneStatement()
+    {
+        ConnectionWithTrackedCommands connection = new ConnectionWithTrackedCommands(
+            (DbConnection)_fixture!.Connection
+        );
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            connection,
+            _ => []
+        );
+        ITable table = schema.Keys.First();
+        ITable other = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table, table, other, table])
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(3, connection.Commands.Count);
+        Assert.Equal(300, _fixture.RowCount(table));
+        Assert.Equal(100, _fixture.RowCount(other));
+    }
+
+    [Fact]
+    public void IndexerInsertsEverySeparatedGroupingOfTableInGivenOrder()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        ITable other = TableWithStringColumn(schema);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet = SeparatedGroupings(schema, table, other);
+
+        _ = dataSet[table].TableSchema;
+
+        Assert.Equal(["1", "2", "3"], _fixture!.Values(table, number));
+        Assert.Equal(0, _fixture.RowCount(other));
+    }
+
+    [Fact]
+    public void IndexerOfSeparatedGroupingsInsertsOnlyOnce()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        ITable other = TableWithStringColumn(schema);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet = SeparatedGroupings(schema, table, other);
+
+        _ = dataSet[table].ElementType;
+        _ = dataSet[table].Expression;
+        _ = dataSet[table].Provider;
+        _ = dataSet[table].AsEnumerable().Count();
+        _ = ((IEnumerable)dataSet[table]).Cast<object>().Count();
+        Touch(dataSet);
+
+        Assert.Equal(["1", "2", "3"], _fixture!.Values(table, number));
+        Assert.Equal(100, _fixture.RowCount(other));
+    }
+
+    [Fact]
+    public async Task IndexerOfSeparatedGroupingsInsertsAsynchronously()
+    {
+        ConnectionWithTrackedCommands connection = new ConnectionWithTrackedCommands(
+            (DbConnection)_fixture!.Connection
+        );
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            connection,
+            _ => []
+        );
+        ITable table = TableWithIntColumn(schema);
+        ITable other = TableWithStringColumn(schema);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet = SeparatedGroupings(schema, table, other);
+
+        _ = await dataSet[table].ToArrayAsync();
+        _ = await dataSet[table].ToArrayAsync();
+
+        Assert.Equal(2, connection.Commands.Count);
+        Assert.Equal(["1", "2", "3"], _fixture.Values(table, number));
+        Assert.Equal(0, _fixture.RowCount(other));
+    }
+
+    [Fact]
+    public async Task IndexerOfSeparatedGroupingsPassesCancellationToTheInsert()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        ITable other = TableWithStringColumn(schema);
+
+        IPostgreSqlStoredSchemaDataSet dataSet = SeparatedGroupings(schema, table, other);
+
+        await using IAsyncEnumerator<IRow> rows = dataSet[table].GetAsyncEnumerator(
+            new CancellationToken(true)
+        );
+
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await rows.MoveNextAsync()
+        );
+        Assert.Equal(0, _fixture!.RowCount(table));
     }
 
     [Fact]
@@ -775,6 +884,22 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
     {
         _fixture = new DatabaseFixture();
         return Task.CompletedTask;
+    }
+
+    private static IPostgreSqlStoredSchemaDataSet SeparatedGroupings(
+        IPostgreSqlStoredSchemaDataSet schema,
+        ITable table,
+        ITable other
+    )
+    {
+        return new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+            schema,
+            [
+                new Grouping(table, [NumberRow(table, "1"), NumberRow(table, "2")]),
+                new Grouping(other, new DefaultRowsForTable(other)),
+                new Grouping(table, [NumberRow(table, "3")]),
+            ]
+        );
     }
 
     private static void Touch(IPostgreSqlStoredSchemaDataSet dataSet)

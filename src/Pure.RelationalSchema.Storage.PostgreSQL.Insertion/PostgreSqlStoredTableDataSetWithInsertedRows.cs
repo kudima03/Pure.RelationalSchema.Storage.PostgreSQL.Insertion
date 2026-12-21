@@ -1,8 +1,10 @@
 using System.Collections;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Text;
 using Pure.Primitives.Abstractions.String;
 using Pure.Primitives.String.Operations;
 using Pure.RelationalSchema.Abstractions.Table;
@@ -20,6 +22,8 @@ namespace Pure.RelationalSchema.Storage.PostgreSQL.Insertion;
 /// <see cref="DbCommand.ExecuteNonQueryAsync(CancellationToken)"/> and its token when
 /// the connection is a <see cref="DbConnection"/>, synchronously otherwise.
 /// A run that fails or is cancelled is not recorded, so the next read runs it again.
+/// <c>Equals</c>, <c>GetHashCode</c> and <c>ToString</c> throw
+/// <see cref="NotSupportedException"/> and never run it.
 /// </summary>
 [SuppressMessage(
     "Design",
@@ -54,12 +58,16 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         _rows = rows;
     }
 
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     public ITable TableSchema => Inserted().TableSchema;
 
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     public Type ElementType => Inserted().ElementType;
 
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     public Expression Expression => Inserted().Expression;
 
+    [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     public IQueryProvider Provider => Inserted().Provider;
 
     public IEnumerator<IRow> GetEnumerator()
@@ -86,7 +94,33 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         }
     }
 
-    private IStoredTableDataSet Inserted()
+    public bool Equals(PostgreSqlStoredTableDataSetWithInsertedRows? other)
+    {
+        throw new NotSupportedException();
+    }
+
+    public override int GetHashCode()
+    {
+        throw new NotSupportedException();
+    }
+
+    public override string ToString()
+    {
+        throw new NotSupportedException();
+    }
+
+    [SuppressMessage(
+        "CodeQuality",
+        "IDE0051",
+        Justification = "Replaces the generated PrintMembers, which reads the properties"
+            + " and so would run the INSERT."
+    )]
+    private bool PrintMembers(StringBuilder builder)
+    {
+        throw new NotSupportedException();
+    }
+
+    internal IStoredTableDataSet Inserted()
     {
         _insertion.Wait();
         try
@@ -104,7 +138,7 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         return _dataSet;
     }
 
-    private async Task InsertAsync(CancellationToken cancellationToken)
+    internal async Task InsertAsync(CancellationToken cancellationToken)
     {
         await _insertion.WaitAsync(cancellationToken);
         try

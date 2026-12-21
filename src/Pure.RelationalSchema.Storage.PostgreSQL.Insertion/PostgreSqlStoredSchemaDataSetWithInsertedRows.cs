@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Pure.Collections.Generic;
 using Pure.Primitives.String.Operations;
 using Pure.RelationalSchema.Abstractions.Schema;
@@ -14,6 +15,8 @@ namespace Pure.RelationalSchema.Storage.PostgreSQL.Insertion;
 public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     : IPostgreSqlStoredSchemaDataSet
 {
+    private readonly IReadOnlyList<KeyValuePair<ITable, IStoredTableDataSet>> _runs;
+
     private readonly IReadOnlyDictionary<ITable, IStoredTableDataSet> _tablesDatasets;
 
     public PostgreSqlStoredSchemaDataSetWithInsertedRows(
@@ -22,48 +25,58 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     )
         : this(
             dataset.Schema,
-            new OrderedDictionary<
-                KeyValuePair<ITable, IStoredTableDataSet>,
-                ITable,
-                IStoredTableDataSet
-            >(
-                [
-                    .. new Lookup<
-                        IGrouping<ITable, IRow>,
-                        ITable,
-                        IGrouping<ITable, IRow>
-                    >(
-                        rows,
-                        group => group.Key,
-                        group => group,
-                        table => new TableHash(table)
-                    ).Select(group => new KeyValuePair<ITable, IStoredTableDataSet>(
-                        group.Key,
-                        new PostgreSqlStoredTableDataSetWithInsertedRows(
-                            dataset[group.Key],
-                            dataset.Connection,
-                            new TrimmedHash(
-                                new HexString(new SchemaHash(dataset.Schema))
-                            ),
-                            group.SelectMany(x => x)
-                        )
-                    )),
-                ],
-                pair => pair.Key,
-                pair => pair.Value,
-                table => new TableHash(table)
-            ),
+            [
+                .. new MergedAdjacentGroupings<IRow>(rows).Select(run => new KeyValuePair<
+                    ITable,
+                    PostgreSqlStoredTableDataSetWithInsertedRows
+                >(
+                    run.Key,
+                    new PostgreSqlStoredTableDataSetWithInsertedRows(
+                        dataset[run.Key],
+                        dataset.Connection,
+                        new TrimmedHash(new HexString(new SchemaHash(dataset.Schema))),
+                        run.Value
+                    )
+                )),
+            ],
             dataset.Connection
         )
     { }
 
     private PostgreSqlStoredSchemaDataSetWithInsertedRows(
         ISchema schema,
-        IReadOnlyDictionary<ITable, IStoredTableDataSet> tablesDatasets,
+        IReadOnlyList<
+            KeyValuePair<ITable, PostgreSqlStoredTableDataSetWithInsertedRows>
+        > runs,
         IDbConnection connection
     )
     {
-        _tablesDatasets = tablesDatasets;
+        _runs =
+        [
+            .. runs.Select(run => new KeyValuePair<ITable, IStoredTableDataSet>(
+                run.Key,
+                run.Value
+            )),
+        ];
+        _tablesDatasets = new OrderedDictionary<
+            IGrouping<ITable, PostgreSqlStoredTableDataSetWithInsertedRows>,
+            ITable,
+            IStoredTableDataSet
+        >(
+            [
+                .. new Lookup<
+                    KeyValuePair<ITable, PostgreSqlStoredTableDataSetWithInsertedRows>,
+                    ITable,
+                    PostgreSqlStoredTableDataSetWithInsertedRows
+                >(runs, run => run.Key, run => run.Value, table => new TableHash(table)),
+            ],
+            table => table.Key,
+            table =>
+                table.Skip(1).Any()
+                    ? new PostgreSqlStoredTableDataSetWithInsertedRuns([.. table])
+                    : table.Single(),
+            table => new TableHash(table)
+        );
         Connection = connection;
         Schema = schema;
     }
@@ -72,17 +85,17 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
 
     public IStoredTableDataSet this[ITable key] => _tablesDatasets[key];
 
-    public IEnumerable<ITable> Keys => _tablesDatasets.Keys;
+    public IEnumerable<ITable> Keys => _runs.Select(run => run.Key);
 
-    public IEnumerable<IStoredTableDataSet> Values => _tablesDatasets.Values;
+    public IEnumerable<IStoredTableDataSet> Values => _runs.Select(run => run.Value);
 
     public ISchema Schema { get; }
 
-    public int Count => _tablesDatasets.Count;
+    public int Count => _runs.Count;
 
     public IEnumerator<KeyValuePair<ITable, IStoredTableDataSet>> GetEnumerator()
     {
-        return _tablesDatasets.GetEnumerator();
+        return _runs.GetEnumerator();
     }
 
     IEnumerator IEnumerable.GetEnumerator()
@@ -114,6 +127,17 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     }
 
     public override string ToString()
+    {
+        throw new NotSupportedException();
+    }
+
+    [SuppressMessage(
+        "CodeQuality",
+        "IDE0051",
+        Justification = "Replaces the generated PrintMembers, which reads the properties;"
+            + " formatting is not supported, as with ToString."
+    )]
+    private bool PrintMembers(StringBuilder builder)
     {
         throw new NotSupportedException();
     }

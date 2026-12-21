@@ -94,7 +94,7 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsMembersTests
     }
 
     [Fact]
-    public void KeysFollowFirstGroupingOfEachTable()
+    public void ListsTableOncePerRunOfAdjacentGroupings()
     {
         IPostgreSqlStoredSchemaDataSet schema = Schema();
         ITable first = schema.Keys.First();
@@ -103,14 +103,44 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsMembersTests
         IPostgreSqlStoredSchemaDataSet dataSet =
             new PostgreSqlStoredSchemaDataSetWithInsertedRows(
                 schema,
-                new TablesAndTheirRandomRows([last, first, last])
+                new TablesAndTheirRandomRows([last, last, first, last])
             );
 
         Assert.Collection(
             dataSet.Keys,
             table => Assert.Same(last, table),
-            table => Assert.Same(first, table)
+            table => Assert.Same(first, table),
+            table => Assert.Same(last, table)
         );
+        Assert.Equal(dataSet.Keys, dataSet.Select(x => x.Key));
+        Assert.Equal(3, dataSet.Count);
+        Assert.Equal(3, dataSet.Values.Count());
+        Assert.Equal(
+            dataSet.Values,
+            dataSet.Select(x => x.Value),
+            ReferenceEqualityComparer.Instance
+        );
+    }
+
+    [Fact]
+    public void IndexerOfSeparatedGroupingsIsNoneOfTheirTableDataSets()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable table = schema.Keys.First();
+        ITable other = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirRandomRows([table, other, table])
+            );
+
+        Assert.All(dataSet.Values, value => Assert.NotSame(dataSet[table], value));
+        Assert.Same(dataSet[table], dataSet[table]);
+        Assert.Same(dataSet.Values.ElementAt(1), dataSet[other]);
+        Assert.True(dataSet.ContainsKey(table));
+        Assert.True(dataSet.TryGetValue(table, out IStoredTableDataSet? value));
+        Assert.Same(dataSet[table], value);
     }
 
     [Fact]
@@ -272,6 +302,63 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsMembersTests
         IRow[] rows = await dataSet[table].ToArrayAsync();
 
         Assert.Equal(ExistingRowsCount, rows.Length);
+    }
+
+    [Fact]
+    public void TableDataSetOfSeparatedGroupingsExposesWrappedQueryableMembers()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable table = schema.Keys.First();
+        ITable other = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirRandomRows([table, other, table])
+            );
+
+        IStoredTableDataSet tableDataSet = dataSet[table];
+
+        Assert.Same(schema[table].TableSchema, tableDataSet.TableSchema);
+        Assert.Equal(schema[table].ElementType, tableDataSet.ElementType);
+        Assert.Same(schema[table].Expression, tableDataSet.Expression);
+        Assert.Same(schema[table].Provider, tableDataSet.Provider);
+    }
+
+    [Fact]
+    public void TableDataSetOfSeparatedGroupingsEnumeratesWrappedRows()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable table = schema.Keys.First();
+        ITable other = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirRandomRows([table, other, table])
+            );
+
+        Assert.Equal(schema[table].AsEnumerable(), dataSet[table].AsEnumerable());
+        Assert.Equal(
+            schema[table].AsEnumerable(),
+            ((IEnumerable)dataSet[table]).Cast<IRow>()
+        );
+    }
+
+    [Fact]
+    public async Task TableDataSetOfSeparatedGroupingsEnumeratesAsynchronously()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable table = schema.Keys.First();
+        ITable other = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirRandomRows([table, other, table])
+            );
+
+        Assert.Equal(schema[table].AsEnumerable(), await dataSet[table].ToArrayAsync());
     }
 
     [Fact]
