@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** updated `Pure.RelationalSchema.HashCodes` to 4.0.0, which brings `Pure.HashCodes` 3.0.0 and changes every hash value. The schema, table and column names this package writes to are derived from these hashes, so they change too: use it with `Pure.RelationalSchema.Storage.PostgreSQL.Creation` and `Pure.RelationalSchema.Storage.PostgreSQL.Querying` versions built on the same hashes, and rename existing databases once with `Pure.RelationalSchema.Storage.PostgreSQL.Migration` (kudima03/Pure.RelationalSchema.Storage.PostgreSQL.Migration#31). Persisted hashes must be recomputed.
+- **Breaking:** `Equals` now throws `NotSupportedException` on `PostgreSqlStoredSchemaDataSetWithInsertedRows`, as `GetHashCode` and `ToString` already did. This also affects `==` and `!=` between two different instances, `x == null` on a non-null variable (use `x is null` instead), and APIs that call `Equals` internally, such as `List<T>.Contains`.
 - **Breaking:** reading a table that is not in the supplied groupings through the indexer now throws `KeyNotFoundException` instead of `NotSupportedException`, because of `Pure.Collections.Generic` 0.1.0-preview.4.0.0.
 - Updated `Pure.Collections.Generic` to 0.1.0-preview.4.0.0, `Pure.Primitives` to 4.1.0, `Pure.Primitives.String.Operations` to 2.0.0, `Pure.RelationalSchema.Storage` to 0.1.0-preview.9.0.0 and `Pure.RelationalSchema.Storage.PostgreSQL.Abstractions` to 0.1.0-preview.0.2.1.
 

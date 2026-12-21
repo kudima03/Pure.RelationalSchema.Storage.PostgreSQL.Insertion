@@ -102,4 +102,19 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRows
     {
         return _tablesDatasets.TryGetValue(key, out value);
     }
+
+    public bool Equals(PostgreSqlStoredSchemaDataSetWithInsertedRows? other)
+    {
+        throw new NotSupportedException();
+    }
+
+    public override int GetHashCode()
+    {
+        throw new NotSupportedException();
+    }
+
+    public override string ToString()
+    {
+        throw new NotSupportedException();
+    }
 }
