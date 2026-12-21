@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** reading a table that is not in the supplied groupings through the indexer now throws `KeyNotFoundException` instead of `NotSupportedException`, because of `Pure.Collections.Generic` 0.1.0-preview.4.0.0.
 - Updated `Pure.Collections.Generic` to 0.1.0-preview.4.0.0, `Pure.Primitives` to 4.1.0, `Pure.Primitives.String.Operations` to 2.0.0, `Pure.RelationalSchema.Storage` to 0.1.0-preview.9.0.0 and `Pure.RelationalSchema.Storage.PostgreSQL.Abstractions` to 0.1.0-preview.0.2.1.
 
+### Fixed
+
+- Several groupings for the same table are now merged into one entry: the rows of all of them are inserted with one `INSERT`, in the order the groupings and their rows are given, so either all of them are stored or none is. Before, `Count`, the indexer, `ContainsKey` and `TryGetValue` threw `NotSupportedException`, while `Keys`, `Values` and enumeration listed the table once per grouping and ran one `INSERT` for each; with `Pure.Collections.Generic` 0.1.0-preview.4.0.0 every member would have thrown `ArgumentException` and nothing would have been inserted.
+
 ## [0.1.0-preview.1.1.2] - 2026-12-13
 
 ### Fixed

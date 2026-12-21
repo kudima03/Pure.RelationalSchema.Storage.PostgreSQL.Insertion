@@ -70,6 +70,50 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsMembersTests
     }
 
     [Fact]
+    public void MergesGroupingsOfOneTableIntoOneEntry()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(table, new RandomRowsForTable(table)),
+                    new Grouping(table, new RandomRowsForTable(table)),
+                ]
+            );
+
+        _ = Assert.Single(dataSet);
+        Assert.Same(table, Assert.Single(dataSet.Keys));
+        Assert.Same(dataSet[table], Assert.Single(dataSet.Values));
+        Assert.Same(dataSet[table], Assert.Single(dataSet).Value);
+        Assert.True(dataSet.ContainsKey(table));
+        Assert.True(dataSet.TryGetValue(table, out IStoredTableDataSet? value));
+        Assert.Same(dataSet[table], value);
+    }
+
+    [Fact]
+    public void KeysFollowFirstGroupingOfEachTable()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = Schema();
+        ITable first = schema.Keys.First();
+        ITable last = schema.Keys.Last();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirRandomRows([last, first, last])
+            );
+
+        Assert.Collection(
+            dataSet.Keys,
+            table => Assert.Same(last, table),
+            table => Assert.Same(first, table)
+        );
+    }
+
+    [Fact]
     public void TryGetValueFindsSuppliedTable()
     {
         IPostgreSqlStoredSchemaDataSet schema = Schema();

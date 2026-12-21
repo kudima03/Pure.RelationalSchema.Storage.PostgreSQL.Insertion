@@ -145,6 +145,85 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
         Assert.Equal(0, _fixture.RowCount(untouched));
     }
 
+    [Fact]
+    public void InsertsRowsOfEveryGroupingOfOneTableInGivenOrder()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        ITable other = TableWithStringColumn(schema);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(table, [NumberRow(table, "1"), NumberRow(table, "2")]),
+                    new Grouping(other, new DefaultRowsForTable(other)),
+                    new Grouping(table, [NumberRow(table, "3")]),
+                    new Grouping(table, [NumberRow(table, "4"), NumberRow(table, "5")]),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(["1", "2", "3", "4", "5"], _fixture!.Values(table, number));
+        Assert.Equal(100, _fixture.RowCount(other));
+    }
+
+    [Fact]
+    public void InsertsGroupingsOfOneTableWithOneStatement()
+    {
+        ConnectionWithTrackedCommands connection = new ConnectionWithTrackedCommands(
+            (DbConnection)_fixture!.Connection
+        );
+        IPostgreSqlStoredSchemaDataSet schema = new FakeStoredSchemaDataSet(
+            _fixture.Schema,
+            connection,
+            _ => []
+        );
+        ITable table = schema.Keys.First();
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                new TablesAndTheirDefaultRows([table, table])
+            );
+
+        Touch(dataSet);
+
+        _ = Assert.Single(connection.Commands);
+        Assert.Equal(200, _fixture.RowCount(table));
+    }
+
+    [Fact]
+    public void StoresNoRowOfGroupingsOfOneTableWhenOneRowIsRejected()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(table, [NumberRow(table, "1")]),
+                    new Grouping(
+                        table,
+                        [RowOf((flag, "true"), (moment, Moment), (big, "4"))]
+                    ),
+                ]
+            );
+
+        PostgresException exception = Assert.Throws<PostgresException>(() =>
+            Touch(dataSet)
+        );
+
+        Assert.Equal(PostgresErrorCodes.NotNullViolation, exception.SqlState);
+        Assert.Equal(0, _fixture!.RowCount(table));
+    }
+
     [Theory]
     [InlineData("O'Brien")]
     [InlineData("''")]
@@ -750,6 +829,16 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
                     )),
                 ]
             )
+        );
+    }
+
+    private static IRow NumberRow(ITable table, string number)
+    {
+        return RowOf(
+            (ColumnOfType<BoolColumnType>(table), "true"),
+            (ColumnOfType<DateTimeColumnType>(table), Moment),
+            (ColumnOfType<IntColumnType>(table), number),
+            (ColumnOfType<LongColumnType>(table), "2")
         );
     }
 
