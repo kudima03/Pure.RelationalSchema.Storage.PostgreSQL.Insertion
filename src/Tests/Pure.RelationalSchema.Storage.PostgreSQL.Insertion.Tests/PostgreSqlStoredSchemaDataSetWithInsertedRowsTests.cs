@@ -641,6 +641,129 @@ public sealed record PostgreSqlStoredSchemaDataSetWithInsertedRowsTests
         Assert.Equal(0, _fixture!.RowCount(table));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    public void HashesEveryColumnOnceWhateverTheNumberOfRows(int rowsCount)
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        int hashes = 0;
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        Enumerable
+                            .Range(0, rowsCount)
+                            .Select(_ =>
+                                ListedRowOf(
+                                    (Counted<BoolColumnType>(), "true"),
+                                    (Counted<DateTimeColumnType>(), Moment),
+                                    (Counted<IntColumnType>(), "1"),
+                                    (Counted<LongColumnType>(), "2")
+                                )
+                            )
+                    ),
+                ]
+            );
+
+        Touch(dataSet);
+
+        Assert.Equal(table.Columns.Count(), hashes);
+        Assert.Equal(rowsCount, _fixture!.RowCount(table));
+
+        IColumn Counted<TColumnType>()
+            where TColumnType : IColumnType
+        {
+            IColumn column = ColumnOfType<TColumnType>(table);
+            return new Column(
+                new StringWithCountedHashes(column.Name, () => hashes++),
+                column.Type
+            );
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnumeratesRowsOncePerStatement(bool asynchronously)
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        int computedRows = 0;
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        Enumerable
+                            .Range(0, 3)
+                            .Select(x =>
+                            {
+                                computedRows++;
+                                return NumberRow(table, $"{x}");
+                            })
+                    ),
+                ]
+            );
+
+        if (asynchronously)
+        {
+            _ = await dataSet[table].ToArrayAsync();
+        }
+        else
+        {
+            Touch(dataSet);
+        }
+
+        Assert.Equal(3, computedRows);
+        Assert.Equal(
+            ["0", "1", "2"],
+            _fixture!.Values(table, ColumnOfType<IntColumnType>(table))
+        );
+    }
+
+    [Fact]
+    public void InsertsColumnsWithOneNameAndDifferentTypesAsDifferentColumns()
+    {
+        IPostgreSqlStoredSchemaDataSet schema = EmptySchema();
+        ITable table = TableWithIntColumn(schema);
+        IColumn flag = ColumnOfType<BoolColumnType>(table);
+        IColumn moment = ColumnOfType<DateTimeColumnType>(table);
+        IColumn number = ColumnOfType<IntColumnType>(table);
+        IColumn big = ColumnOfType<LongColumnType>(table);
+
+        IPostgreSqlStoredSchemaDataSet dataSet =
+            new PostgreSqlStoredSchemaDataSetWithInsertedRows(
+                schema,
+                [
+                    new Grouping(
+                        table,
+                        [
+                            RowOf(
+                                (flag, "true"),
+                                (moment, Moment),
+                                (number, "1"),
+                                (big, "2"),
+                                (new Column(number.Name, big.Type), "3")
+                            ),
+                        ]
+                    ),
+                ]
+            );
+
+        PostgresException exception = Assert.Throws<PostgresException>(() =>
+            Touch(dataSet)
+        );
+
+        Assert.Equal(PostgresErrorCodes.UndefinedColumn, exception.SqlState);
+    }
+
     [Fact]
     public async Task AsynchronousEnumerationInsertsOnlyOnce()
     {

@@ -5,6 +5,12 @@ All notable changes to `Pure.RelationalSchema.Storage.PostgreSQL.Insertion` are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Building the `INSERT` statement now computes the hash of a column once per column instead of twice for every cell of every row, and enumerates the supplied rows once per statement, so a lazy sequence of rows is no longer computed again. The statement text and the public API are unchanged. (#55)
+
 ## [0.1.0-preview.2.0.0] - 2026-12-21
 
 ### Changed
