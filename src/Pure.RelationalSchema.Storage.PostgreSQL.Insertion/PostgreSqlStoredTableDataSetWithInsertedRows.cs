@@ -164,10 +164,11 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
 
     private void Insert()
     {
-        if (_rows.Any())
+        IReadOnlyCollection<IRow> rows = [.. _rows];
+        if (rows.Count > 0)
         {
             using IDbCommand command = _connection.CreateCommand();
-            command.CommandText = Statement();
+            command.CommandText = Statement(rows);
             _ = command.ExecuteNonQuery();
         }
     }
@@ -177,20 +178,21 @@ internal sealed record PostgreSqlStoredTableDataSetWithInsertedRows : IStoredTab
         CancellationToken cancellationToken
     )
     {
-        if (_rows.Any())
+        IReadOnlyCollection<IRow> rows = [.. _rows];
+        if (rows.Count > 0)
         {
             await using DbCommand command = connection.CreateCommand();
-            command.CommandText = Statement();
+            command.CommandText = Statement(rows);
             _ = await command.ExecuteNonQueryAsync(cancellationToken);
         }
     }
 
-    private string Statement()
+    private string Statement(IReadOnlyCollection<IRow> rows)
     {
         return new InsertStatement(
             new TrimmedHash(new HexString(new TableHash(_dataSet.TableSchema))),
             _schemaName,
-            _rows
+            rows
         ).TextValue;
     }
 }

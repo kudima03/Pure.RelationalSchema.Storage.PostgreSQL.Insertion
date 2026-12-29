@@ -40,17 +40,30 @@ internal sealed record InsertStatement : IString
     {
         get
         {
-            IReadOnlyCollection<string> columns =
+            IReadOnlyCollection<IReadOnlyDictionary<IColumn, ICell>> rows =
             [
-                .. _rows
-                    .SelectMany(x => x.Cells.Keys)
-                    .Select(x => new HexString(new ColumnHash(x)).TextValue)
-                    .Distinct(),
+                .. _rows.Select(x => x.Cells),
             ];
 
-            IEnumerable<IReadOnlyDictionary<string, IString>> literals = _rows.Select(x =>
-                x.Cells.ToDictionary<KeyValuePair<IColumn, ICell>, string, IString>(
-                    c => new HexString(new ColumnHash(c.Key)).TextValue,
+            IReadOnlyCollection<IColumn> columns =
+            [
+                .. rows.SelectMany(x => x.Keys).DistinctBy(Identity),
+            ];
+
+            IReadOnlyCollection<(string Name, string TypeName)> identities =
+            [
+                .. columns.Select(Identity),
+            ];
+
+            IEnumerable<
+                IReadOnlyDictionary<(string Name, string TypeName), IString>
+            > literals = rows.Select(x =>
+                x.ToDictionary<
+                    KeyValuePair<IColumn, ICell>,
+                    (string Name, string TypeName),
+                    IString
+                >(
+                    c => Identity(c.Key),
                     c => new ConcatenatedString(
                         new String("E"),
                         new WrappedString(
@@ -85,7 +98,7 @@ internal sealed record InsertStatement : IString
                         new ConcatenatedString(new CommaString(), new WhitespaceString()),
                         columns.Select(x => new WrappedString(
                             new DoubleQuoteString(),
-                            new TrimmedHash(new String(x))
+                            new TrimmedHash(new HexString(new ColumnHash(x)))
                         ))
                     ),
                     new RightRoundBracketString()
@@ -101,7 +114,7 @@ internal sealed record InsertStatement : IString
                                     new CommaString(),
                                     new WhitespaceString()
                                 ),
-                                columns.Select(c =>
+                                identities.Select(c =>
                                     x.GetValueOrDefault(c, new String("DEFAULT"))
                                 )
                             ),
@@ -122,5 +135,14 @@ internal sealed record InsertStatement : IString
     IEnumerator IEnumerable.GetEnumerator()
     {
         return GetEnumerator();
+    }
+
+    /// <summary>
+    /// What <see cref="ColumnHash"/> is computed from, so it tells columns apart as
+    /// the hash does, without computing it.
+    /// </summary>
+    private static (string Name, string TypeName) Identity(IColumn column)
+    {
+        return (column.Name.TextValue, column.Type.Name.TextValue);
     }
 }
